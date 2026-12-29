@@ -1,0 +1,25 @@
+{
+  "id": "/theorymaster/",
+  "name": "TheoryMaster \u2014 CA Inter",
+  "short_name": "TheoryMaster",
+  "description": "Personal CA Inter theory revision",
+  "start_url": "/theorymaster/",
+  "scope": "/theorymaster/",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#173f36",
+  "icons": [
+    {
+      "src": "./theorymaster-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./theorymaster-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
