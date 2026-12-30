@@ -5,7 +5,7 @@
   const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))||fallback}catch{return fallback}};
   const put=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}};
   const clear=()=>{try{localStorage.removeItem(SESSION_KEY)}catch{}};
-  const prefs={detail:'quick',shuffle:false,...read(PREF_KEY,{})};
+  const prefs={detail:'quick',shuffle:false,voiceURI:'',speechRate:1,...read(PREF_KEY,{})};
   const dedicated=m=>['flashdeck','concept','flash','review'].includes(m);
   const enhanced=()=>session?.flashV2===true;
   const original={start,drawSession,go,nextCard,reveal,flashcardsPage,conceptPage};
@@ -14,6 +14,81 @@
   const current=()=>session?.items[session.i];
   const reviewed=s=>Object.keys(s.done||{}).filter(id=>s.done[id]===true).length;
   const skipped=s=>Object.keys(s.done||{}).filter(id=>s.done[id]===false).length;
+  // English read-aloud uses device/browser voices, not a paid API.
+  const speech=window.speechSynthesis;
+  const speechAvailable=!!(speech&&typeof window.SpeechSynthesisUtterance==='function');
+  let audioToken=0,activeAudio=null,audioMessage='',voiceList=[];
+  const audioRates=[0.75,0.9,1,1.1,1.25,1.5];
+  const english=v=>/^en(?:[-_]|$)/i.test(v.lang||'');
+  const voiceRank=v=>(/natural|neural|premium|enhanced/i.test(v.name)?100:0)+(/^en[-_]in$/i.test(v.lang)?20:0)+(v.localService?5:0)+(v.default?2:0);
+  function loadVoices(){
+    if(!speechAvailable)return;
+    try{voiceList=speech.getVoices().filter(english).sort((a,b)=>voiceRank(b)-voiceRank(a)||a.name.localeCompare(b.name))}catch{voiceList=[]}
+    const select=document.querySelector('#fc-voice');
+    if(select){select.innerHTML=voiceOptions();select.value=voiceList.some(v=>v.voiceURI===prefs.voiceURI)?prefs.voiceURI:''}
+  }
+  function voiceOptions(){
+    return '<option value="">Auto · best available English voice</option>'+voiceList.map(v=>'<option value="'+esc(v.voiceURI)+'" '+(prefs.voiceURI===v.voiceURI?'selected':'')+'>'+esc(v.name+' ('+v.lang+')'+(v.localService?'':' · online'))+'</option>').join('');
+  }
+  function audioStatus(){
+    const el=document.querySelector('.fc-audio-status');if(el)el.textContent=audioMessage||'English audio · on demand';
+    const stop=document.querySelector('[data-fc="audioStop"]');if(stop)stop.disabled=!activeAudio;
+    const pause=document.querySelector('[data-fc="audioPause"]');if(pause){pause.disabled=!activeAudio;pause.textContent=activeAudio?.paused?'▶ Resume':'Ⅱ Pause'}
+    const q=document.querySelector('[data-fc="audioQuestion"]');if(q)q.setAttribute('aria-pressed',String(activeAudio?.kind==='question'));
+    const a=document.querySelector('[data-fc="audioAnswer"]');if(a)a.setAttribute('aria-pressed',String(activeAudio?.kind==='answer'));
+  }
+  function stopAudio(message=''){
+    audioToken++;const wasActive=!!activeAudio;activeAudio=null;audioMessage=message;
+    if(wasActive&&speechAvailable){try{speech.cancel()}catch{}}
+    audioStatus();
+  }
+  function speechChunks(text){
+    // Short chunks prevent common speech engines from cutting off long model answers.
+    let chunks=[],remaining=String(text||'').replace(/\s+/g,' ').trim();
+    while(remaining.length>240){
+      let head=remaining.slice(0,241),end=Math.max(head.lastIndexOf('. '),head.lastIndexOf('; '),head.lastIndexOf('? '),head.lastIndexOf('! '));
+      if(end<65)end=head.lastIndexOf(' ');else end++;
+      if(end<1)end=240;
+      chunks.push(remaining.slice(0,end).trim());remaining=remaining.slice(end).trim();
+    }
+    if(remaining)chunks.push(remaining);return chunks;
+  }
+  function playAudio(kind){
+    if(!speechAvailable||!enhanced()||session.finished||flipping)return;
+    const q=current();if(!q||kind==='answer'&&!session.revealed)return;
+    stopAudio();loadVoices();
+    const voice=voiceList.find(v=>v.voiceURI===prefs.voiceURI)||voiceList[0];
+    if(!voice){audioMessage='No English voice is available. Enable an English voice in your browser or device and try again.';audioStatus();return}
+    const chunks=speechChunks(kind==='answer'?q.answer:q.question);
+    if(!chunks.length){audioMessage='No English text available.';audioStatus();return}
+    const token=++audioToken;
+    activeAudio={kind,paused:false,utterance:null,index:0};
+    audioMessage=kind==='question'?'Reading question…':'Reading English model answer…';audioStatus();
+    const advance=()=>{
+      if(token!==audioToken||!activeAudio)return;
+      if(activeAudio.index>=chunks.length){activeAudio=null;audioMessage='Playback complete';audioStatus();return}
+      const utter=new window.SpeechSynthesisUtterance(chunks[activeAudio.index++]);
+      utter.voice=voice;utter.lang=voice.lang;utter.rate=audioRates.includes(Number(prefs.speechRate))?Number(prefs.speechRate):1;
+      activeAudio.utterance=utter;
+      utter.onend=advance;
+      utter.onerror=()=>{if(token===audioToken){stopAudio('Voice unavailable or playback interrupted. Try another English voice.')}};
+      try{speech.speak(utter)}catch{stopAudio('Could not start voice. Try another English voice.')}
+    };
+    advance();
+  }
+  function toggleAudioPause(){
+    if(!activeAudio)return;
+    try{if(activeAudio.paused){speech.resume();activeAudio.paused=false;audioMessage='Reading '+(activeAudio.kind==='question'?'question':'English model answer')+'…'}else{speech.pause();activeAudio.paused=true;audioMessage='Playback paused'}audioStatus()}catch{stopAudio('Playback interrupted. Please try again.')}
+  }
+  function audioPanel(isBack){
+    if(!speechAvailable)return '<div class="fc-audio"><p class="fc-audio-status">English read-aloud is unavailable in this browser.</p></div>';
+    return '<section class="fc-audio" aria-label="English read-aloud"><div class="fc-audio-main"><button data-fc="audioQuestion" aria-pressed="false" title="Read the question in English">🔊 Question</button>'+(isBack?'<button data-fc="audioAnswer" aria-pressed="false" title="Read the complete English model answer">🔊 Answer (English)</button>':'')+'<button data-fc="audioPause" disabled>Ⅱ Pause</button><button data-fc="audioStop" disabled>■ Stop</button></div><div class="fc-audio-bottom"><span class="fc-audio-status" role="status" aria-live="polite">'+esc(audioMessage||'English audio · on demand')+'</span><details class="fc-audio-settings"><summary>Voice &amp; speed</summary><div class="fc-audio-selects"><label>English voice<select id="fc-voice">'+voiceOptions()+'</select></label><label>Speed<select id="fc-rate">'+audioRates.map(v=>'<option value="'+v+'" '+(Number(prefs.speechRate)===v?'selected':'')+'>'+v+'×</option>').join('')+'</select></label></div><p>Natural voices are preferred when available. Online voices may need internet.</p></details></div></section>';
+  }
+  if(speechAvailable){loadVoices();speech.addEventListener?.('voiceschanged',loadVoices)}
+  document.addEventListener('change',e=>{
+    if(e.target.id==='fc-voice'){prefs.voiceURI=e.target.value;stopAudio();put(PREF_KEY,prefs)}
+    if(e.target.id==='fc-rate'){prefs.speechRate=Number(e.target.value);stopAudio();put(PREF_KEY,prefs)}
+  });
   function snapshot(){
     if(!enhanced()||session.finished)return;
     const s=session;
@@ -47,14 +122,14 @@
     return {flashV2:true,mode,items:a,i:0,revealed:false,done:{},shown:{},hints:{},detail:prefs.detail==='detailed'?'detailed':'quick',finished:false,start:Date.now(),returnPage:page};
   }
   start=function(mode,items){
-    if(!dedicated(mode)){snapshot();return original.start(mode,items)}
+    stopAudio();if(!dedicated(mode)){snapshot();return original.start(mode,items)}
     const s=makeSession(mode,items);if(!s)return;
     // A new deck deliberately replaces only the paused flashcard session, never review history.
     session=s;drawSession();snapshot();window.scrollTo(0,0);
   };
-  go=function(p){snapshot();return original.go(p)};
+  go=function(p){stopAudio();snapshot();return original.go(p)};
   function resume(){
-    const saved=savedDeck();if(!saved)return render();
+    stopAudio();    const saved=savedDeck();if(!saved)return render();
     const {x,items}=saved,qid=x.ids[x.i],pos=items.findIndex(q=>q.id===qid);
     page=['flashcards','concept','practice','library','due','weak','bookmarks','home'].includes(x.page)?x.page:'flashcards';
     filter=subjects.includes(x.filter)?x.filter:items[0].subject;
@@ -72,18 +147,18 @@
     }else if(s.done[q.id]!==true)s.done[q.id]=false;
   }
   function finish(){
-    record();session.elapsed=elapsed(session);session.finished=true;clear();drawSession();window.scrollTo(0,0);
+    stopAudio();record();session.elapsed=elapsed(session);session.finished=true;clear();drawSession();window.scrollTo(0,0);
   }
   function move(delta){
     const s=session;if(!enhanced()||s.finished||flipping)return;
     if(delta<0&&s.i===0)return;
     if(delta>0&&s.i===s.items.length-1){finish();return}
-    record();s.i+=delta;s.revealed=false;drawSession();snapshot();window.scrollTo(0,0);
+    stopAudio();record();s.i+=delta;s.revealed=false;drawSession();snapshot();window.scrollTo(0,0);
   }
   let flipping=false,flipToken=0;
   async function flip(){
     if(!enhanced()||session.finished||flipping)return;
-    const s=session,card=document.querySelector('.fc-face'),token=++flipToken;
+    stopAudio();const s=session,card=document.querySelector('.fc-face'),token=++flipToken;
     flipping=true;
     const animate=card?.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
     if(animate){try{await card.animate([{transform:'rotateY(0deg)',opacity:1},{transform:'rotateY(88deg)',opacity:.65}],{duration:130,easing:'ease-in',fill:'forwards'}).finished}catch{}}
@@ -109,9 +184,9 @@
       '<div class="fc-toolbar"><div class="fc-segment" role="group" aria-label="Revision mode"><button data-fc="quick" aria-pressed="'+(s.detail==='quick')+'">Quick</button><button data-fc="detailed" aria-pressed="'+(s.detail==='detailed')+'">Detailed</button></div><button data-fc="shuffle" '+(s.i>=total-2?'disabled':'')+' title="Shuffle upcoming cards">⇄ Shuffle remaining</button><button data-fc="finish">Finish</button></div>'+
       '<article class="fc-card" aria-label="Flashcard"><div class="fc-card-head"><div><span class="fc-eyebrow">'+(isBack?'Answer':'Question')+' · '+(s.i+1)+' / '+total+'</span><h3>'+esc(q.chapter||'General')+'</h3></div><button data-bookmark="'+esc(q.id)+'" aria-pressed="'+bookmarked(q)+'">'+(bookmarked(q)?'★ Saved':'☆ Save question')+'</button></div><div class="fc-perspective"><div class="fc-face '+(isBack?'fc-back':'fc-front')+'" data-fc-swipe="true">'+
       (isBack?'<div class="fc-answer-question">'+esc(q.question)+'</div>'+modelAnswer(q)+(s.detail==='detailed'?extraAnswer(q):'')+(q.amended&&s.detail!=='detailed'?'<p class="fc-amend-note">January 2027 amendment · switch to Detailed for the update.</p>':''):'<div class="fc-question">'+esc(q.question)+'</div><p class="fc-recall-hint">Recall the answer before turning the card.</p>'+(q.amended?'<span class="fc-amend-chip">January 2027 amendment</span>':''))+
-      '</div></div><div class="fc-card-actions"><button class="primary fc-flip" data-fc="flip">'+(isBack?'↶ Back to question':'↻ Reveal answer')+'</button>'+(!isBack&&terms.length?'<button data-fc="hint" aria-expanded="'+hasHints+'">'+(hasHints?'Hide keywords':'Reveal keywords')+'</button>':'')+'</div>'+(!isBack&&hasHints?'<div class="fc-hints">'+terms.map(k=>'<span class="tag">'+esc(k)+'</span>').join(' ')+'</div>':'')+'</article>'+
+      '</div></div>'+audioPanel(isBack)+'<div class="fc-card-actions"><button class="primary fc-flip" data-fc="flip">'+(isBack?'↶ Back to question':'↻ Reveal answer')+'</button>'+(!isBack&&terms.length?'<button data-fc="hint" aria-expanded="'+hasHints+'">'+(hasHints?'Hide keywords':'Reveal keywords')+'</button>':'')+'</div>'+(!isBack&&hasHints?'<div class="fc-hints">'+terms.map(k=>'<span class="tag">'+esc(k)+'</span>').join(' ')+'</div>':'')+'</article>'+
       '<div class="fc-nav"><button data-fc="prev" '+(s.i===0?'disabled':'')+'>← Previous</button><span class="fc-save-note small muted">Swipe or use ← → · Space to flip</span><button class="primary" data-fc="next">'+(s.i===total-1?'Finish session ✓':'Next →')+'</button></div></div>';
-    tick();
+    audioStatus();tick();
   }
   drawSession=function(){if(enhanced())renderFlash();else original.drawSession()};
   function setDetail(value){prefs.detail=value;put(PREF_KEY,prefs);if(enhanced()){session.detail=value;drawSession();snapshot()}else render()}
@@ -125,6 +200,10 @@
     if(!enhanced())return;
     const s=session;
     switch(action){
+      case 'audioQuestion':playAudio('question');break;
+      case 'audioAnswer':playAudio('answer');break;
+      case 'audioPause':toggleAudioPause();break;
+      case 'audioStop':stopAudio('Playback stopped');break;
       case 'flip':flip();break;
       case 'hint':s.hints[current().id]=!s.hints[current().id];drawSession();snapshot();break;
       case 'prev':move(-1);break;
@@ -148,7 +227,7 @@
   document.addEventListener('touchstart',e=>{if(enhanced()&&e.touches.length===1&&e.target.closest('[data-fc-swipe]')&&!e.target.closest('button,a')){let t=e.touches[0];touch={x:t.clientX,y:t.clientY}}else touch=null},{passive:true});
   document.addEventListener('touchend',e=>{if(!touch||!enhanced())return;const t=e.changedTouches[0],dx=t.clientX-touch.x,dy=t.clientY-touch.y;touch=null;if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*1.5)move(dx<0?1:-1)},{passive:true});
   document.addEventListener('touchcancel',()=>{touch=null},{passive:true});
-  window.addEventListener('pagehide',snapshot);
+  window.addEventListener('pagehide',()=>{stopAudio();snapshot()});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')snapshot()});
   setInterval(()=>{if(enhanced()&&!session.finished)snapshot()},15000);
   render();
