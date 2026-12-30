@@ -1,5 +1,5 @@
 'use strict';
-const CACHE='theorymaster-offline-v9';
+const CACHE='theorymaster-offline-v10';
 const BASE=new URL('./',self.location.href);
 const assets=['./','./index.html','./manifest.webmanifest','./theorymaster-192.png','./theorymaster-512.png'].map(s=>new URL(s,BASE).href);
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())));
