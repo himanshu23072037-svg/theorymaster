@@ -27,7 +27,7 @@ function points(t){
       if(!parts.length||/^(?:[•*+©«▪]|\(?[a-zivx\d]{1,5}[.)])\s/i.test(line))parts.push(line);
       else parts[parts.length-1]+=' '+line
     }
-    return parts.flatMap(p=>p.split(/(?<=[.!?;])\s+(?=[A-Z])/));
+    return parts.flatMap(p=>p.split(/(?<!\bMr\.)(?<!\bMrs\.)(?<!\bMs\.)(?<!\bDr\.)(?<!\bLtd\.)(?<!\bNo\.)(?<=[.!?;])\s+(?=[A-Z])/));
   }).filter(Boolean);
 }
 function answer(q){
