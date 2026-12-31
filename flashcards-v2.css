@@ -81,3 +81,10 @@ button{transition:border-color .18s,background .18s,box-shadow .18s,transform .1
 .fc-answer-points li::marker{color:var(--primary);font-size:1.15em}
 .fc-answer-points mark{font-weight:750;padding:0 2px;border-radius:3px}
 @media(max-width:650px){.fc-answer-points{padding-left:20px;gap:8px;line-height:1.6}}
+
+/* Source question bank */
+.qb-question{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;font-size:1.06rem;margin:1.25rem 0}
+.qb-answer-wrap{margin-top:1.5rem;border-top:1px solid var(--border,#a6b4c2);padding-top:1rem}
+.qb-answer li{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;margin:.55rem 0}
+.qb-transcript{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;max-width:100%;font-size:.91rem;padding:1rem;border:1px solid var(--line,#93a6b655);border-radius:12px}
+.qb-progress{height:6px;border-radius:10px;background:linear-gradient(90deg,#16a085 var(--progress),#9aa5b633 var(--progress));margin:1rem 0}
