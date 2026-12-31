@@ -61,3 +61,16 @@ button{transition:border-color .18s,background .18s,box-shadow .18s,transform .1
 @media(max-width:1050px){.tm-tools{grid-template-columns:1fr}.tm-hero{gap:16px}}
 @media(max-width:650px){.tm-hero{align-items:flex-start;flex-direction:column}.tm-hero-count{display:flex;align-items:baseline;gap:10px;text-align:left}.tm-orbits{display:none}.tm-subjects .subject{min-height:170px}.tm-subjects .subject h3{font-size:15px}.tm-subject-count{font-size:28px}.tm-map-branches,.tm-match-grid,.tm-compare{grid-template-columns:1fr}.tm-map-root{padding:16px}.tm-form-grid{grid-template-columns:1fr}.tm-tools{gap:8px}.tm-tool{padding:13px}}
 @media(prefers-reduced-motion:reduce){button{transition:none!important}}
+
+/* Mind map recall points — display only; original answers stay unchanged. */
+.tm-map-answer{margin-top:12px;min-width:0;overflow-wrap:anywhere}
+.tm-map-answer h4{font-size:12px;font-weight:800;letter-spacing:.025em;color:var(--primary);margin:12px 0 5px}
+.tm-map-points{list-style:disc outside;margin:4px 0 10px;padding:0 0 0 20px;display:grid;gap:6px;font-size:14px;line-height:1.6}
+.tm-map-points li{padding:0 0 0 3px}
+.tm-map-points li::marker{color:var(--branch,var(--subject-accent));font-size:1.1em}
+.tm-map-points mark{font-weight:750;border-radius:3px;padding:0 2px}
+.tm-map-keywords{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0 10px}
+.tm-map-keywords span{border:1px solid var(--line);border-radius:7px;max-width:100%;padding:4px 8px;font-size:12px;font-weight:650;background:var(--panel)}
+.tm-map-source{margin:8px 0;padding:7px 0;border-top:1px solid var(--line)}
+.tm-map-source>summary{font-size:12px;color:var(--muted)}
+@media(max-width:650px){.tm-map-points{font-size:13px;gap:7px;padding-left:18px}}
