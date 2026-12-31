@@ -1,5 +1,22 @@
 /* TheoryMaster — free, local study tools. No API calls or AI. */
 'use strict';
+  // Display-only segmentation: retain every word, number and qualification in the bank.
+  const tmSentenceSegmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('en',{granularity:'sentence'}):null;
+  function tmBulletPoints(value){
+    const text=String(value||'').trim();
+    if(!text)return [];
+    const sentences=tmSentenceSegmenter?Array.from(tmSentenceSegmenter.segment(text),x=>x.segment):text.split(/(?<=[.!?])\s+(?=[A-Z])/);
+    return sentences.flatMap(sentence=>sentence.split(/(?<=[;:])\s+|\r?\n+/)).flatMap(clause=>{
+      const part=clause.trim();
+      // Long enumerations: make independent visual lines but never paraphrase or drop text.
+      return part.split(/\s+/).length>=26 && (part.match(/,\s+/g)||[]).length>=2
+        ? part.split(/(?<=,)\s+/).filter(Boolean) : [part];
+    }).map(point=>point.trim()).filter(Boolean);
+  }
+  function tmBulletList(q,text,cssClass="tm-map-points"){
+    return '<ul class="'+cssClass+'">'+tmBulletPoints(text).map(point=>'<li>'+highlighted(q,point)+'</li>').join('')+'</ul>';
+  }
+
 let tmCoverageChapter='';
 function coveragePanel(){
   const chapters=chapterNames();
@@ -38,26 +55,10 @@ function coveragePanel(){
       (q?'<section class="card tm-writing" style="'+subjectStyle(q.subject)+'"><div class="row spread"><span class="tag">'+esc(q.chapter)+'</span><span class="small muted">Question '+(i+1)+' / '+a.length+'</span></div><h2 class="tm-writing-question">'+esc(q.question)+'</h2><label for="aw-question">Go to question</label><select id="aw-question">'+a.map((v,j)=>'<option value="'+esc(v.id)+'" '+(v.id===q.id?'selected':'')+'>'+(j+1)+'. '+esc(v.question)+'</option>').join('')+'</select><label for="aw-answer">Your answer (English)</label><textarea id="aw-answer" rows="8" placeholder="Write the answer without looking at the model…">'+esc(response)+'</textarea><div class="row spread"><span class="small muted" id="aw-word-count">'+(response.trim()?response.trim().split(/\s+/).length:0)+' words · saved locally when you compare or leave the field</span><button class="primary" data-aw="compare">Compare answer</button></div><div class="row spread subline"><button data-aw="prev" '+(i<=0?'disabled':'')+'>← Previous</button><button data-aw="next" '+(i>=a.length-1?'disabled':'')+'>Next →</button></div></section><div id="aw-result" class="subline">'+(state.checked&&response.trim()?resultHTML(q,response):'')+'</div>':'<div class="card empty">Select a chapter with theory questions.</div>');
   }
   const mapCards=(sub,ch)=>sm(sub).filter(q=>(q.chapter||'General')===ch);
-  // Display-only segmentation: retain every word, number and qualification in the bank.
-  const sentenceSegmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('en',{granularity:'sentence'}):null;
-  function mapPoints(value){
-    const text=String(value||'').trim();
-    if(!text)return [];
-    const sentences=sentenceSegmenter?Array.from(sentenceSegmenter.segment(text),x=>x.segment):text.split(/(?<=[.!?])\s+(?=[A-Z])/);
-    return sentences.flatMap(sentence=>sentence.split(/(?<=[;:])\s+|\r?\n+/)).flatMap(clause=>{
-      const part=clause.trim();
-      // Long enumerations: make independent visual lines but never paraphrase or drop text.
-      return part.split(/\s+/).length>=26 && (part.match(/,\s+/g)||[]).length>=2
-        ? part.split(/(?<=,)\s+/).filter(Boolean) : [part];
-    }).map(point=>point.trim()).filter(Boolean);
-  }
-  function mapBulletList(q,text){
-    return '<ul class="tm-map-points">'+mapPoints(text).map(point=>'<li>'+highlighted(q,point)+'</li>').join('')+'</ul>';
-  }
   function mapLeaf(q){
     const terms=keywords(q), source=q.sourceDetail||q.source;
-    return '<details class="tm-map-leaf"><summary>'+esc(q.question)+'</summary><div class="tm-map-answer"><h4>Model answer</h4>'+mapBulletList(q,q.answer)+
-      (q.explanationEn?'<h4>Detailed explanation</h4>'+mapBulletList(q,q.explanationEn):'')+
+    return '<details class="tm-map-leaf"><summary>'+esc(q.question)+'</summary><div class="tm-map-answer"><h4>Model answer</h4>'+tmBulletList(q,q.answer)+
+      (q.explanationEn?'<h4>Detailed explanation</h4>'+tmBulletList(q,q.explanationEn):'')+
       (q.amended&&(q.old||q.new||q.effective)?'<h4>January 2027 amendment</h4><ul class="tm-map-points">'+[['Earlier provision',q.old],['Amended provision',q.new],['Effective date',q.effective]].filter(x=>x[1]).map(([label,text])=>'<li><strong>'+label+':</strong> '+highlighted(q,text)+'</li>').join('')+'</ul>':'')+
       (terms.length?'<h4>Key words to recall</h4><div class="tm-map-keywords">'+terms.map(k=>'<span>'+esc(k)+'</span>').join('')+'</div>':'')+
       (source?'<details class="tm-map-source"><summary>Source reference'+(q.verified?' · Source checked':'')+'</summary><p>'+esc(source)+'</p></details>':'')+
