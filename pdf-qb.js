@@ -19,7 +19,7 @@ const opt=(value,label,sel)=>'<option value="'+esc(value)+'" '+(sel?'selected':'
 function points(t){
   // Keep all words and literal numeric/table rows; bullets are presentation only.
   return String(t||'').trim().split(/\n\s*\n/).flatMap(block=>{
-    if(/\S\s{3,}\S/.test(block))return [block];
+    if(block.split("\n").filter(line=>/\S[ \t]{3,}\S/.test(line.trim().replace(/^(?:[•*+©«▪]|\(?[a-zivx\d]{1,5}[.)])[ \t]+/i,""))).length>=2 || /\S[ \t]+\|[ \t]+\S/.test(block))return [block];
     const lines=block.split('\n');let parts=[];
     for(let line of lines){line=line.trim();if(!line)continue;
       if(!parts.length||/^(?:[•*+©«▪]|\(?[a-zivx\d]{1,5}[.)])\s/i.test(line))parts.push(line);
