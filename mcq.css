@@ -43,3 +43,8 @@ body.dark .mcq-palette-item.current:not(.right):not(.wrong){background:#203c68;c
  .mcq-card{margin-top:0}
 }
 @container (max-width:400px){.mcq-palette-legend{grid-template-columns:1fr 1fr}}
+
+/* Session-relative numbering and clearer explanation hierarchy. */
+.mcq-question-number{display:inline-block;color:var(--mcq-accent,#7652d6);font-weight:850;font-size:.84em;margin-right:.38em;letter-spacing:-.02em;white-space:nowrap}
+.mcq-concept-title{font-weight:650;line-height:1.55;margin:.5rem 0}
+.mcq-explanation h4{margin:1rem 0 .35rem;border-left:3px solid var(--mcq-accent,#7652d6);padding-left:.65rem}
