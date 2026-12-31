@@ -126,3 +126,13 @@ button{transition:border-color .18s,background .18s,box-shadow .18s,transform .1
 .tm-headed-point>strong{font-weight:750}
 .qb-reading-original{font-family:inherit!important;font-size:1rem;line-height:1.72;overflow-wrap:anywhere}
 .qb-reading-original .qb-preserved-layout{font-family:inherit!important;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Exam-ready point hierarchy and a clearly distinct conceptual explanation. */
+.fc-recall-summary{border-left:3px solid var(--fc-accent,#7652d6);padding:12px 15px;margin:10px 0;border-radius:8px;background:color-mix(in srgb,var(--fc-accent,#7652d6) 8%,var(--panel))}
+.fc-answer-points>li,.tm-map-points>li{padding:.18rem 0;line-height:1.67}
+.tm-headed-point>ul{margin-top:.22rem!important}
+.tm-map-answer h4{margin-top:1.2rem;margin-bottom:.5rem;line-height:1.4}
+.fc-back .answer h3{line-height:1.4}
+
+.tm-related-principle{border-left:3px solid var(--fc-accent,var(--tm-accent,#7652d6));background:color-mix(in srgb,var(--fc-accent,var(--tm-accent,#7652d6)) 6%,var(--panel));padding:12px 16px;border-radius:10px;margin:16px 0}
+.tm-related-principle h4{margin:.35rem 0 .55rem;font-size:1rem;font-weight:750}
