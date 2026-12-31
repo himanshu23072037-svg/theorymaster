@@ -1,0 +1,73 @@
+/* TheoryMaster MCQ: independent local revision, no AI/API or external storage. */
+(()=>{
+  'use strict';
+  const bank=TM_MCQ_BANK,bankById=new Map(bank.map(q=>[q.id,q])),sourceById=new Map(BANK.map(q=>[q.id,q]));
+  const storageKey='theorymaster-mcq-v1', baseRender=render, baseGo=go;
+  const chaptersFor=s=>[...new Set(bank.filter(q=>q.subject===s).map(q=>q.chapter))];
+  const load=()=>{try{return JSON.parse(localStorage.getItem(storageKey))||{}}catch{return {}}};
+  let saved=load(),state={subject:subjects[0],scope:'full',chapter:chaptersFor(subjects[0])[0],mixed:[],length:'20',subset:'all',style:'all',shuffle:true,...(saved.settings||{})};
+  let bookmarks=new Set((Array.isArray(saved.bookmarks)?saved.bookmarks:[]).filter(id=>bankById.has(id))), mistakes=new Set((Array.isArray(saved.mistakes)?saved.mistakes:[]).filter(id=>bankById.has(id)));
+  let active=null,paused=saved.session&&!saved.session.finished&&Array.isArray(saved.session.ids)&&saved.session.ids.length?saved.session:null,warning='';
+  const persist=()=>{try{localStorage.setItem(storageKey,JSON.stringify({settings:state,bookmarks:[...bookmarks],mistakes:[...mistakes],session:active?(active.finished?null:{...active,opened:false}):paused}));warning=''}catch{warning='Progress could not be saved on this device.'}};
+  const getPool=()=>bank.filter(q=>q.subject===state.subject&&(state.scope==='full'||state.scope==='chapter'&&q.chapter===state.chapter||state.scope==='mixed'&&state.mixed.includes(q.chapter))&&(state.style==='all'||state.style==='concept'&&['Concept selection','Original scenario'].includes(q.kind)||state.style==='scenario'&&q.kind==='Original scenario'||state.style==='focus'&&q.kind==='Focused recall'||state.style==='identify'&&q.kind==='Concept identification')&&(state.subset==='all'||state.subset==='wrong'&&mistakes.has(q.id)||state.subset==='saved'&&bookmarks.has(q.id)));
+  const accent=s=>['#7652d6','#0e947c','#2876c5','#c97125'][Math.max(0,subjects.indexOf(s))];
+  const safeOpt=(v,t,selected)=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(t)+'</option>';
+  const letters=['A','B','C','D'];
+  const correctCount=()=>active.ids.filter(id=>active.responses[id]===bankById.get(id)?.correct).length;
+  const answeredCount=()=>active.ids.filter(id=>Number.isInteger(active.responses[id])).length;
+  const savedBanner=()=>paused?'<section class="card mcq-resume"><div><strong>Resume MCQ session</strong><p class="small muted">'+esc(bankById.get(paused.ids[0])?.subject||'Saved session')+' · '+Object.keys(paused.responses||{}).length+'/'+paused.ids.length+' answered</p></div><button class="primary" data-mcq="resume">Resume →</button></section>':'';
+  function setup(){
+    const pool=getPool(),chs=chaptersFor(state.subject),counts=subjects.map(s=>bank.filter(q=>q.subject===s).length);
+    return header('MCQ Practice','Choose the best answer. Check your result, then reveal the English explanation.')+
+     '<div class="mcq-subjects">'+subjects.map((s,i)=>'<button data-mcq-subject="'+i+'" class="mcq-subject '+(s===state.subject?'selected':'')+'" style="--mcq-accent:'+accent(s)+'"><strong>'+counts[i].toLocaleString('en-IN')+'</strong><span>'+esc(s)+'</span></button>').join('')+'</div>'+savedBanner()+
+     '<section class="card mcq-setup" style="--mcq-accent:'+accent(state.subject)+'"><div class="tm-form-grid"><div><label for="mcq-subject">Subject</label><select id="mcq-subject">'+opts(subjects,state.subject)+'</select></div><div><label for="mcq-scope">Scope</label><select id="mcq-scope">'+[['full','Full subject'],['chapter','Single chapter'],['mixed','Mixed chapters']].map(([v,t])=>safeOpt(v,t,state.scope)).join('')+'</select></div>'+(state.scope==='chapter'?'<div><label for="mcq-chapter">Chapter</label><select id="mcq-chapter">'+opts(chs,state.chapter)+'</select></div>':'')+'<div><label for="mcq-subset">Question set</label><select id="mcq-subset">'+[['all','All questions'],['wrong','Previously incorrect'],['saved','Bookmarked MCQs']].map(([v,t])=>safeOpt(v,t,state.subset)).join('')+'</select></div><div><label for="mcq-style">Question style</label><select id="mcq-style">'+[['all','All styles'],['concept','Concept & scenario'],['scenario','Original scenarios'],['focus','Focused recall'],['identify','Concept identification']].map(([v,t])=>safeOpt(v,t,state.style)).join('')+'</select></div><div><label for="mcq-length">Session length</label><select id="mcq-length">'+['10','20','50','100','all'].map(v=>safeOpt(v,v==='all'?'All selected':v+' questions',state.length)).join('')+'</select></div></div>'+
+     (state.scope==='mixed'?'<div class="tm-checks">'+chs.map(c=>'<label><input type="checkbox" data-mcq-chapter="'+esc(c)+'" '+(state.mixed.includes(c)?'checked':'')+'> '+esc(c)+'</label>').join('')+'</div>':'')+
+     '<div class="row spread subline"><label class="mcq-shuffle"><input id="mcq-shuffle" type="checkbox" '+(state.shuffle?'checked':'')+'> Shuffle questions</label><strong>'+pool.length.toLocaleString('en-IN')+' available MCQs</strong></div><div class="row subline"><button class="primary" data-mcq="start" '+(!pool.length?'disabled':'')+'>Start MCQs →</button></div></section>'+
+     '<p class="small muted subline">Original scenarios and bank-derived revision MCQs, not official ICAI questions. Related concepts may have different variants. Source verification follows the existing bank; this is not an independently validated ICAI mock exam.</p>';
+  }
+  function questionView(){
+    if(active.finished)return summary();
+    const q=bankById.get(active.ids[active.i]);if(!q){active=null;persist();return setup()}
+    const selected=active.responses[q.id],answered=Number.isInteger(selected),right=answered&&selected===q.correct,src=sourceById.get(q.sourceId),count=answeredCount(),correct=correctCount();
+    return '<div class="study mcq-study" style="--mcq-accent:'+accent(q.subject)+'"><div class="row spread"><button data-mcq="pause">← Save & exit</button><span class="small muted">'+esc(q.subject)+'</span><button data-mcq="finish">Finish</button></div><div class="mcq-progress-label"><span>Question '+(active.i+1)+' / '+active.ids.length+'</span><span>'+count+' answered · '+correct+' correct</span></div><div class="bar"><i style="width:'+Math.round(count/active.ids.length*100)+'%"></i></div>'+
+     '<section class="card mcq-card"><div class="row spread"><span class="tag">'+esc(q.chapter)+'</span><button data-mcq="bookmark" aria-pressed="'+bookmarks.has(q.id)+'">'+(bookmarks.has(q.id)?'★ Saved':'☆ Bookmark')+'</button></div><p class="small muted subline">'+esc(q.kind)+'</p><h2 class="mcq-stem preserve">'+esc(q.stem)+'</h2><div class="mcq-choices" role="group" aria-label="Answer options">'+q.choices.map((c,i)=>'<button class="mcq-choice '+(answered?(i===q.correct?'right':i===selected?'wrong':''):'')+'" data-mcq-choice="'+i+'" '+(answered?'disabled':'')+'><span class="mcq-letter">'+letters[i]+'</span><span>'+esc(c)+'</span>'+(answered&&i===q.correct?'<strong class="mcq-choice-mark">✓</strong>':answered&&i===selected?'<strong class="mcq-choice-mark">✕</strong>':'')+'</button>').join('')+'</div>'+
+     (answered?'<div class="mcq-feedback '+(right?'is-right':'is-wrong')+'" role="status"><strong>'+(right?'✓ Correct!':'✕ Incorrect')+'</strong><span>Correct answer: '+letters[q.correct]+'</span></div><button class="mcq-explain-toggle" data-mcq="explain" aria-expanded="'+!!active.opened+'">'+(active.opened?'Hide explanation':'Show explanation')+'</button>'+(active.opened?'<div class="mcq-explanation"><h3>English explanation</h3>'+(q.reason?tmBulletList(src||{keywords:[]},q.reason,'fc-answer-points'):'')+(q.focus?'<p><strong>Correct term:</strong> '+esc(q.focus)+'</p>':'')+(src?'<h4>Relevant concept</h4>'+tmBulletList(src,src.answer,'fc-answer-points')+(src.explanationEn?tmBulletList(src,src.explanationEn,'fc-answer-points'):'')+'<p class="small muted">Source: '+esc(src.sourceDetail||src.source||'Existing TheoryMaster concept')+(src.verified?' · Source checked':' · Independent verification pending')+'</p>':'')+'</div>':''):'<p class="small muted subline">Select one option to check your answer.</p>')+'</section>'+
+     '<div class="mcq-nav"><button data-mcq="prev" '+(active.i===0?'disabled':'')+'>← Previous</button><button class="primary" data-mcq="next">'+(active.i===active.ids.length-1?'Finish session':'Next →')+'</button></div></div>';
+  }
+  function summary(){const n=answeredCount(),c=correctCount(),wrong=n-c,un=active.ids.length-n;return header('MCQ session complete','Your answers are recorded separately from flashcard revision history.')+'<div class="card mcq-result"><h2>'+c+' / '+active.ids.length+' correct</h2><div class="mcq-kpis"><div><strong>'+c+'</strong>Correct</div><div><strong>'+wrong+'</strong>Incorrect</div><div><strong>'+un+'</strong>Unanswered</div><div><strong>'+(n?Math.round(c/n*100):0)+'%</strong>Accuracy</div></div><div class="row subline"><button class="primary" data-mcq="return">Choose another set</button><button data-mcq="retry" '+(!wrong?'disabled':'')+'>Retry incorrect</button></div></div>'}
+  function draw(){app.innerHTML=active?questionView():setup();if(warning)app.innerHTML+='<p class="small muted">'+esc(warning)+'</p>';}
+  function begin(ids){if(!ids.length)return;active={ids,i:0,responses:{},opened:false,finished:false};paused=null;persist();draw();window.scrollTo(0,0)}
+  function resetSubject(s){state.subject=s;state.chapter=chaptersFor(s)[0];state.mixed=[]}
+  function pause(){if(active){paused=active.finished?null:{...active,opened:false};active=null;persist()}}
+  render=function(){if(!session&&page==='mcq'){draw();return}return baseRender()};
+  go=function(p){if(page==='mcq'&&p!=='mcq')pause();return baseGo(p)};
+  document.addEventListener('change',e=>{
+    if(page!=='mcq'||active)return;
+    const t=e.target;if(t.id==='mcq-subject')resetSubject(t.value);else if(t.id==='mcq-scope')state.scope=t.value;else if(t.id==='mcq-chapter')state.chapter=t.value;else if(t.id==='mcq-subset')state.subset=t.value;else if(t.id==='mcq-length')state.length=t.value;else if(t.id==='mcq-style')state.style=t.value;else if(t.id==='mcq-shuffle')state.shuffle=t.checked;else if(t.dataset.mcqChapter!==undefined){const ch=t.dataset.mcqChapter;state.mixed=t.checked?[...new Set([...state.mixed,ch])]:state.mixed.filter(x=>x!==ch)}else return;
+    persist();draw();
+  });
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('button[data-mcq],button[data-mcq-choice],button[data-mcq-subject]');if(!b||b.disabled||page!=='mcq')return;
+    e.preventDefault();e.stopImmediatePropagation();const d=b.dataset;
+    if(d.mcqSubject!==undefined){resetSubject(subjects[+d.mcqSubject]);persist();draw();return}
+    if(d.mcqChoice!==undefined&&active&&!active.finished){const q=bankById.get(active.ids[active.i]);if(Number.isInteger(active.responses[q.id]))return;const pick=+d.mcqChoice;active.responses[q.id]=pick;if(pick===q.correct)mistakes.delete(q.id);else mistakes.add(q.id);persist();draw();return}
+    if(d.mcq==='start'){let p=getPool().map(q=>q.id);if(state.shuffle)p=shuffled(p);if(state.length!=='all')p=p.slice(0,+state.length);begin(p);return}
+    if(d.mcq==='resume'&&paused){const ids=paused.ids.filter(id=>bankById.has(id));if(!ids.length){paused=null;persist();draw();return}active={...paused,ids,i:Math.min(paused.i||0,ids.length-1),responses:paused.responses||{},opened:false,finished:false};paused=null;persist();draw();return}
+    if(!active)return;
+    const q=bankById.get(active.ids[active.i]);
+    switch(d.mcq){
+      case 'explain':active.opened=!active.opened;break;
+      case 'bookmark':if(bookmarks.has(q.id))bookmarks.delete(q.id);else bookmarks.add(q.id);break;
+      case 'prev':active.i=Math.max(0,active.i-1);active.opened=false;break;
+      case 'next':if(active.i<active.ids.length-1){active.i++;active.opened=false;break}active.finished=true;paused=null;break;
+      case 'finish':active.finished=true;paused=null;break;
+      case 'pause':pause();draw();return;
+      case 'return':active=null;paused=null;persist();draw();return;
+      case 'retry':begin(active.ids.filter(id=>Number.isInteger(active.responses[id])&&active.responses[id]!==bankById.get(id).correct));return;
+      default:return;
+    }
+    persist();draw();
+  },true);
+  window.addEventListener('pagehide',()=>{if(active?.finished){active=null;paused=null}persist()});
+  render();
+})();
