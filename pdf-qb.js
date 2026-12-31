@@ -18,24 +18,45 @@ const pool=()=>order(rawPool());
 const relevantPages=()=>doc().pages.filter(p=>allows(p.ch));
 const reset=()=>{state.index=0;state.revealed=false;state.sourcePage=relevantPages()[0]?.p||1;state.seed=(Date.now()>>>0)||1};
 const opt=(value,label,sel)=>'<option value="'+esc(value)+'" '+(sel?'selected':'')+'>'+esc(label)+'</option>';
+// Presentation-only reflow. The source bank is untouched. Preserve explicit markers,
+// do not split after abbreviations or isolated labels, and leave ambiguous tables intact.
 function points(t){
-  // Keep all words and literal numeric/table rows; bullets are presentation only.
-  return String(t||'').trim().split(/\n\s*\n/).flatMap(block=>{
-    if(block.split("\n").filter(line=>/\S[ \t]{3,}\S/.test(line.trim().replace(/^(?:[•*+©«▪]|\(?[a-zivx\d]{1,5}[.)])[ \t]+/i,""))).length>=2 || /\S[ \t]+\|[ \t]+\S/.test(block))return [block];
-    const lines=block.split('\n');let parts=[];
-    for(let line of lines){line=line.trim();if(!line)continue;
-      if(!parts.length||/^(?:[•*+©«▪]|\(?[a-zivx\d]{1,5}[.)])\s/i.test(line))parts.push(line);
-      else parts[parts.length-1]+=' '+line
-    }
-    return parts.flatMap(p=>p.split(/(?<!\bMr\.)(?<!\bMrs\.)(?<!\bMs\.)(?<!\bDr\.)(?<!\bLtd\.)(?<!\bNo\.)(?<=[.!?;])\s+(?=[A-Z])/));
-  }).filter(Boolean);
+ const result=[];let current=null, pending='';
+ const marker=/^(?:[•●▪*+©«–]|\([A-Za-z0-9ivxIVX]{1,5}\)|[a-zA-Z][.)]|\d{1,3}[.)]|[ivxIVX]{2,5}[.)])(?:\s+|$)/;
+ const onlyMarker=/^(?:[•●▪*+©«–]|\([A-Za-z0-9ivxIVX]{1,5}\)|[a-zA-Z][.)]|\d{1,3}[.)]|[ivxIVX]{2,5}[.)])$/;
+ const finish=()=>{if(current){result.push(current);current=null}};
+ for(const block of String(t||'').trim().split(/\n\s*\n/)){
+  const lines=block.split(/\r?\n/), nonempty=lines.filter(l=>l.trim());
+  const pipe=nonempty.length>1&&nonempty.every(l=>l.includes('|'))&&nonempty.every(l=>l.split('|').length===nonempty[0].split('|').length);
+  const columnish=nonempty.filter(l=>/\S[ \t]{3,}\S/.test(l.trim().replace(marker,''))).length>=2;
+  if(pipe||columnish){finish();if(pending){result.push({text:pending,kind:'paragraph'});pending=''}result.push({text:block.trim(),kind:pipe?'table':'layout'});continue}
+  for(let raw of lines){const line=raw.trim();if(!line)continue;
+   if(onlyMarker.test(line)){finish();pending+=(pending?' ':'')+line;continue}
+   const m=line.match(marker);
+   if(pending){finish();current={text:pending+' '+line,kind:'numbered'};pending='';continue}
+   if(m){finish();current={text:line,kind:'numbered',nested:/^\([ivx]+\)|^[ivx]{2,5}[.)]/i.test(line)}}
+   else if(current)current.text+=' '+line;
+   else current={text:line,kind:'paragraph'};
+  }
+  finish();
+ }
+ if(pending)result.push({text:pending,kind:'paragraph'});
+ return result;
+}
+function answerRows(text,ts,original=false){
+ const chunks=points(text),paint=t=>original?esc(t):mark(t,ts);
+ return '<div class="qb-reading '+(original?'qb-reading-original':'')+'">'+chunks.map(chunk=>{
+  if(chunk.kind==='table'){const rows=chunk.text.split('\n').map(l=>l.split('|').map(x=>x.trim()));return '<div class="qb-table-scroll"><table><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+paint(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
+  if(chunk.kind==='layout')return '<div class="qb-preserved-layout">'+paint(chunk.text)+'</div>';
+  if(chunk.kind==='numbered'){const m=chunk.text.match(/^(\S+)\s+([\s\S]+)$/);if(m)return '<div class="qb-numbered'+(chunk.nested?' qb-nested':'')+'"><span class="qb-point-label">'+esc(m[1])+'</span><div>'+paint(m[2])+'</div></div>'}
+  // For plain answer paragraphs, keep whole paragraphs instead of fragmenting sentences.
+  return '<p class="qb-paragraph">'+paint(chunk.text)+'</p>';
+ }).join('')+'</div>';
 }
 function answer(q){
  if(!q.a)return '<p class="muted">Answer boundary could not be identified. Open the source-page view below; no answer was invented.</p>';
  const ts=terms(q.a);
- const chunks=points(q.a);const rows=p=>p.split('\n').map(l=>l.split(/\s*\|\s*/).map(x=>x.trim()));
- const display=chunks.map(p=>{const r=rows(p);if(r.length>1&&r.every(row=>row.length>=2&&row.length===r[0].length))return '<li class="qb-table-li"><div class="qb-table-scroll"><table><tbody>'+r.map(row=>'<tr>'+row.map(x=>'<td>'+mark(x,ts)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></li>';const nested=/^\s*(?:\([ivx]+\)|[a-z]\))\s/i.test(p);return '<li class="'+(nested?'qb-nested':'')+'">'+mark(p,ts)+'</li>'}).join('');
- return '<ul class="tm-map-points qb-answer">'+display+'</ul><div class="tm-map-keywords">'+ts.map(t=>'<span>'+esc(t)+'</span>').join('')+'</div>';
+ return answerRows(q.a,ts)+'<div class="tm-map-keywords">'+ts.map(t=>'<span>'+esc(t)+'</span>').join('')+'</div>';
 }
 function controls(){
  const d=doc(),cs=chapters(), counts=documents.map(x=>x.questions.length);
@@ -55,7 +76,7 @@ function content(){
  if(state.view==='pages')return '<div class="qb-shell" style="--mcq-accent:'+accent()+'">'+s+pageView()+'</div>';
  const a=pool();if(!a.length)return s+'<div class="card empty">No separate questions recognized in this selection. Use Source pages to read the material.</div>';
  state.index=Math.max(0,Math.min(state.index,a.length-1));const q=a[state.index],num=state.index+1;
- visited.add(q.id);const pos=Math.floor(state.index/40)*40;let palette='<details class="qb-palette"><summary>Jump to question · '+a.filter(x=>visited.has(x.id)).length+' visited</summary><div class="mcq-palette-grid">'+a.slice(pos,pos+40).map((x,i)=>'<button data-qb="jump" data-index="'+(pos+i)+'" class="mcq-palette-item '+(x.id===q.id?'current':visited.has(x.id)?'seen':'')+'">'+(pos+i+1)+'</button>').join('')+'</div></details>';return '<div class="qb-shell" style="--mcq-accent:'+accent()+'">'+s+'<section class="card tm-writing qb-card"><div class="row spread"><span class="tag">'+esc(q.ch)+'</span><strong>Question '+num+' / '+a.length+'</strong></div><div class="qb-progress" style="--progress:'+(num/a.length*100)+'%"></div><label for="qb-jump">Go to question</label><select id="qb-jump">'+a.map((x,i)=>opt(i,(i+1)+'. '+x.q.replace(/\s+/g,' ').slice(0,105),i===state.index)).join('')+'</select>'+palette+'<div class="qb-question">'+esc(q.q)+'</div><p class="small muted">PDF page '+q.p+(q.end!==q.p?'–'+q.end:'')+(q.uncertain?' · Automatic question/answer split; check source.':'')+'</p><div class="row spread"><button data-qb="prev" '+(num===1?'disabled':'')+'>← Previous</button><button class="primary" data-qb="reveal">'+(state.revealed?'Hide answer':'Show answer')+'</button><button data-qb="next" '+(num===a.length?'disabled':'')+'>Next →</button></div>'+(state.revealed?'<div class="qb-answer-wrap"><h2>Answer</h2>'+answer(q)+'<details><summary>Extracted answer (original layout)</summary><pre class="qb-transcript">'+esc(q.a)+'</pre></details></div>':'')+'<button data-qb="source" class="subline">View source page '+q.p+'</button></section></div>';
+ visited.add(q.id);const pos=Math.floor(state.index/40)*40;let palette='<details class="qb-palette"><summary>Jump to question · '+a.filter(x=>visited.has(x.id)).length+' visited</summary><div class="mcq-palette-grid">'+a.slice(pos,pos+40).map((x,i)=>'<button data-qb="jump" data-index="'+(pos+i)+'" class="mcq-palette-item '+(x.id===q.id?'current':visited.has(x.id)?'seen':'')+'">'+(pos+i+1)+'</button>').join('')+'</div></details>';return '<div class="qb-shell" style="--mcq-accent:'+accent()+'">'+s+'<section class="card tm-writing qb-card"><div class="row spread"><span class="tag">'+esc(q.ch)+'</span><strong>Question '+num+' / '+a.length+'</strong></div><div class="qb-progress" style="--progress:'+(num/a.length*100)+'%"></div><label for="qb-jump">Go to question</label><select id="qb-jump">'+a.map((x,i)=>opt(i,(i+1)+'. '+x.q.replace(/\s+/g,' ').slice(0,105),i===state.index)).join('')+'</select>'+palette+'<div class="qb-question">'+esc(q.q)+'</div><p class="small muted">PDF page '+q.p+(q.end!==q.p?'–'+q.end:'')+(q.uncertain?' · Automatic question/answer split; check source.':'')+'</p><div class="row spread"><button data-qb="prev" '+(num===1?'disabled':'')+'>← Previous</button><button class="primary" data-qb="reveal">'+(state.revealed?'Hide answer':'Show answer')+'</button><button data-qb="next" '+(num===a.length?'disabled':'')+'>Next →</button></div>'+(state.revealed?'<div class="qb-answer-wrap"><h2>Answer</h2>'+answer(q)+'<details class="qb-extract"><summary>Original extracted answer</summary>'+answerRows(q.a,[],true)+'</details></div>':'')+'<button data-qb="source" class="subline">View source page '+q.p+'</button></section></div>';
 }
 function draw(){app.innerHTML=content()}
 render=function(){if(!session&&page==='writing'){draw();return}previousRender()};
